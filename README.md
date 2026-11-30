@@ -12,6 +12,12 @@ Windows x64 ve Apple Silicon macOS 15+ için PS5 Remote Play görüntüsünü ar
 
 Windows paketi imzasızdır. macOS paketi yerel ad hoc imzalıdır ve Apple noter onayı içermez. SmartScreen veya Gatekeeper uyarıları görülebilir.
 
+## Samsung TV kurulumu
+
+0.3.1 ilk açıldığında Samsung TV kurulum sihirbazı bilgisayarın yerel IPv4 adreslerini gösterir. Önceki sürümden güncellemede de sihirbaz ilk açılışta görünür ve kayıtlı tercihler yüklenir. Sihirbazda **TV kurulumunu atla** seçeneğini kullanabilir, daha sonra **Genel ayarlar → Kurulum sihirbazını aç** üzerinden geri dönebilirsiniz.
+
+Son adımda Tizen 4.0 istemcisini gösterilen bilgisayar adresine ve porta bağlayın. Sihirbazdan TV sunucusunu başlatın ve test altyazısını gönderin. TV’de metni gördüğünüzde onaylayarak kurulumu bitirin. İlk kez TV uygulaması yüklenecekse Tizen Studio ve Samsung TV sertifikası gerekir. [Donanım testi kılavuzu](docs/windows-donanim-testi.md)
+
 ## Derleme
 
 Windows x64 kurulum derlemesi Node.js 24, npm, MSYS2 MinGW64 ve Temurin JDK 21 kullanır. GitHub Actions bağımlılıkları ve Windows çalıştırma zamanlarını hazırlar, ardından `npm run dist:win` komutuyla `release/` dizinine NSIS paketini üretir. Bağımlılık sürümleri, Chiaki kaynak commit’i ve FFmpeg SHA256 değeri derleme betiklerinde kayıtlıdır. [Windows iş akışı](.github/workflows/windows.yml)
