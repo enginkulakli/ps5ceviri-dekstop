@@ -1,5 +1,5 @@
 const { existsSync } = require("node:fs");
-const { decode, Ocr } = require("./frames.cjs");
+const { decode, framePreview, Ocr } = require("./frames.cjs");
 const { glossaryVersion } = require("./translation.cjs");
 
 const fallbackRegion = { x: 0, y: .72, w: 1, h: .28 };
@@ -20,7 +20,7 @@ function optionsFrom(data = {}) {
     engine,
     ocrRegion: rect(data.ocrRegion) ?? fallbackRegion,
     exclusions: Array.isArray(data.exclusions) ? data.exclusions.slice(0, 8).map(rect).filter(Boolean) : [],
-    ocrIntervalMs: number("ocrIntervalMs", 300, 150, 2000),
+    ocrIntervalMs: number("ocrIntervalMs", 300, 50, 2000),
     clearDelayMs: number("clearDelayMs", 2000, 500, 10000),
     minimumVisibleMs: number("minimumVisibleMs", 700, 0, 3000),
     confirmations: Math.round(number("confirmations", 2, 1, 4)),
@@ -75,7 +75,8 @@ class Live {
 
   async start(settings) {
     if (!this.snapshot().available) throw new Error("OCR ve V3 çalışma zamanı bulunamadı.");
-    this.state = { active: true, english: "", turkish: "", ocr: "PS5 görüntüsü bekleniyor", translation: "Bekliyor" };
+    this.state = { active: true, english: "", turkish: "", ocr: "PS5 görüntüsü bekleniyor", translation: "Bekliyor",
+      ocrReads: 0, ocrBusyDrops: 0 };
     await this.configure(settings, true);
     this.timer = setInterval(() => void this.reconcile(), 140);
   }
@@ -87,7 +88,7 @@ class Live {
     this.options = next;
     this.resetAttempts();
     this.archiveRevision = this.archive.revision;
-    this.interval = this.options.ocrIntervalMs;
+    this.interval = next.mode === "fullscreen" ? Math.max(next.ocrIntervalMs, 500) : next.ocrIntervalMs;
     this.lastFrameAt = -Infinity;
     this.state.english = "";
     this.state.turkish = "";
@@ -102,18 +103,27 @@ class Live {
   }
 
   async read(image) {
-    if (!this.state.active || this.frameBusy || performance.now() - this.lastFrameAt < this.interval) return;
-    this.lastFrameAt = performance.now();
+    if (!this.state.active) return;
+    this.previewImage = image;
+    const started = performance.now();
+    if (started - this.lastFrameAt < this.interval) return;
+    if (this.frameBusy) {
+      this.state.ocrBusyDrops++;
+      return;
+    }
+    this.lastFrameAt = started;
     this.frameBusy = true;
     const generation = this.generation;
     try {
       const frame = await this.ocr.read(image, this.options);
+      const ocrMs = Math.round(performance.now() - started);
       if (!this.state.active || generation !== this.generation) return;
       const outcome = await this.v3.call("frame", frame);
       if (generation !== this.generation) return;
       this.interval = outcome.scanMs;
       this.state.ocr = outcome.sources.length ? "Altyazı okunuyor" : "Metin aranıyor";
-      this.state.ocrMs = Math.round(performance.now() - this.lastFrameAt);
+      this.state.ocrMs = ocrMs;
+      this.state.ocrReads++;
       this.observe(outcome);
       void this.reconcile();
     } catch (error) {
@@ -121,8 +131,16 @@ class Live {
     } finally { this.frameBusy = false; }
   }
 
+  preview() {
+    return framePreview(this.previewImage);
+  }
+
   async reconcile() {
-    if (!this.state.active || this.tickBusy) return;
+    if (!this.state.active) return;
+    if (this.tickBusy) {
+      this.tickPending = true;
+      return;
+    }
     this.tickBusy = true;
     if (this.archiveRevision !== this.archive.revision) {
       this.resetAttempts();
@@ -136,11 +154,17 @@ class Live {
       this.observe(result);
     } catch (error) {
       if (generation === this.generation) this.state.translation = error.message;
-    } finally { this.tickBusy = false; }
+    } finally {
+      this.tickBusy = false;
+      if (this.tickPending) {
+        this.tickPending = false;
+        void this.reconcile();
+      }
+    }
   }
 
   observe(result) {
-    this.state.english = result.sources.map(({ text }) => text).join(" · ").slice(0, 420);
+    this.state.english = result.english ?? result.sources.map(({ text }) => text).join(" · ").slice(0, 420);
     const time = performance.now();
     const visible = new Set(result.sources.map(({ key }) => key));
     for (const [key, deadline] of this.failures) if (deadline <= time) this.failures.delete(key);
@@ -207,6 +231,7 @@ class Live {
     this.resetAttempts();
     this.decoder?.stop();
     this.decoder = null;
+    this.previewImage = null;
     const active = this.state.active;
     this.state = { active: false, english: "", turkish: "", ocr: "Bekliyor", translation: "Bekliyor" };
     if (active && this.v3.child) void this.v3.call("clear").catch(() => {});

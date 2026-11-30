@@ -4,6 +4,9 @@ Kaynak kod: https://github.com/enginkulakli/ps5ceviri-dekstop
 Android arayüzü, ayar modeli ve görselleri için kaynak:
 https://github.com/enginkulakli/ps5ceviri/tree/e8273ffffa813461207b24b859a89293905b66a7/frontend
 
+Altyazı takip kodu ve V3.2.2 test senaryoları:
+https://github.com/enginkulakli/ps5ceviri/tree/51ae672c943085d991d11a577df1d3f624c309a1
+
 Barlow Condensed ve IBM Plex Sans yazı tipleri Android kaynağından alınmıştır.
 Bu yazı tiplerinin SIL Open Font License metinleri bu klasördedir.
 Ionicons yazı tipi ve glif haritası @react-native-vector-icons/ionicons

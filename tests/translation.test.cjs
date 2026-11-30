@@ -18,7 +18,12 @@ test("Google v2 messages, glossary and budget preserve V3 behavior; OpenAI is se
     fetcher: async (url, request) => {
       attempts.push({ url, request });
       if (url.includes("googleapis")) {
-        return Response.json({ data: { translations: [{ translatedText: "git &amp; bak" }] } });
+        const answers = {
+          GO: "git &amp; bak",
+          "The light is still on.": "Işık hâlâ açık.",
+          "The night is still on.": "Gece devam ediyor.",
+        };
+        return Response.json({ data: { translations: JSON.parse(request.body).q.map((query) => ({ translatedText: answers[query] })) } });
       }
       return Response.json({ choices: [{ message: { content: JSON.stringify({ translations: ["Gemiye bin."] }) } }] });
     },
@@ -36,6 +41,12 @@ test("Google v2 messages, glossary and budget preserve V3 behavior; OpenAI is se
     assert.equal(await translator.translate("Board the ship.", openai), "Gemiye bin.");
     assert.match(attempts[1].url, /api.openai.com/);
     assert.equal(archive.usage("ai").daily.requests, 1);
+    assert.equal(await translator.translate("The light is still on.", options), "Işık hâlâ açık.");
+    assert.equal(await translator.translate("The night is still on.", options), "Gece devam ediyor.");
+    assert.deepEqual(attempts.slice(2).map(({ request }) => JSON.parse(request.body)), [
+      { q: ["The light is still on."], source: "en", target: "tr", format: "text" },
+      { q: ["The night is still on."], source: "en", target: "tr", format: "text" },
+    ]);
     assert.equal(glossaryVersion([]), "v3-e3b0c44298fc1c149afbf4c8");
   } finally { core.stop(); archive.db.close(); }
 });
