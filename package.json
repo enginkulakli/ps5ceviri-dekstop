@@ -2,7 +2,7 @@
   "name": "ps5ceviri-desktop",
   "productName": "PS5 Çevirmen",
   "description": "PS5 Çevirmen masaüstü uygulaması",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "author": "PS5 Çevirmen contributors",
   "license": "AGPL-3.0-only",

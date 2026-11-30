@@ -2,7 +2,7 @@ name: Build macOS Apple Silicon
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/desktop-v3-stable-parity]
   workflow_dispatch:
 
 permissions:

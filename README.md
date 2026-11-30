@@ -1,11 +1,12 @@
 # PS5 Çevirmen · Masaüstü
 
-Windows x64 ve Apple Silicon macOS 15+ için PS5 Remote Play görüntüsünü arka planda alan, İngilizce altyazıları okuyup Türkçeye çeviren ve mevcut Samsung Tizen istemcisine gönderen test sürümü.
+Windows x64 ve Apple Silicon macOS 15+ için PS5 Remote Play görüntüsünü arka planda alan, İngilizce altyazıları okuyup Türkçeye çeviren ve mevcut Samsung Tizen istemcisine gönderen masaüstü test sürümü.
 
 - [Windows kurulum paketi ve otomatik testler](https://github.com/enginkulakli/ps5ceviri-dekstop/actions/workflows/windows.yml)
 - [Apple Silicon DMG ve otomatik testler](https://github.com/enginkulakli/ps5ceviri-dekstop/actions/workflows/macos.yml)
 - [macOS kurulum, izinler ve doğrulama kapsamı](docs/macos-arm64-durum.md)
 - [Gerçek PS5 ve Samsung Tizen 4.0 ile test adımları](docs/windows-donanim-testi.md)
+- [0.3.0 ve Android V3.2.2 uyarlaması](docs/desktop-v3.2.2-parite.md)
 - [Windows V3 işlevleri, test kapsamı ve eksikler](docs/windows-v3-durum.md)
 - [Android V3 referansı ve mimari rapor](docs/asama-1-teknik-rapor.md)
 
