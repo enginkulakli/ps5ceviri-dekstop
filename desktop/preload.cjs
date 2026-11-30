@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("ps5Desktop", {
   },
   live: {
     status: () => ipcRenderer.invoke("live:status"),
+    preview: () => ipcRenderer.invoke("live:preview"),
     configure: (options) => ipcRenderer.invoke("live:configure", options),
     offline: () => ipcRenderer.invoke("live:offline"),
     translate: (input, options) => ipcRenderer.invoke("live:translate", input, options),

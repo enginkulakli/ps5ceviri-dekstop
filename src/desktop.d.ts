@@ -11,7 +11,8 @@ type Ps5Status = {
 
 type LiveStatus = {
   available: boolean; active: boolean; english: string; turkish: string;
-  ocr: string; ocrMs?: number; translation: string; model: "empty" | "loading" | "ready" | "error";
+  ocr: string; ocrMs?: number; ocrReads?: number; ocrBusyDrops?: number;
+  translation: string; model: "empty" | "loading" | "ready" | "error";
 };
 type TvStatus = {
   available?: boolean; running: boolean; port?: number; clients: string[]; overlayClients: number;
@@ -34,6 +35,7 @@ declare interface Window {
     };
     live: {
       status(): Promise<LiveStatus>;
+      preview(): Promise<string | null>;
       configure(options: import("./settings").Settings): Promise<void>;
       offline(): Promise<LiveStatus>;
       translate(input: string, options: import("./settings").Settings): Promise<{ text: string; cached: boolean }>;

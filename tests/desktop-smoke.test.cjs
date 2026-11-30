@@ -24,6 +24,7 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
     page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.getByRole("heading", { name: "Hoş geldiniz" })).toBeVisible();
     if (process.env.PS5_PACKAGED_RUNTIME === "1") {
+      assert.equal(await app.evaluate(({ app }) => app.getVersion()), require("../package.json").version);
       assert.equal(await page.evaluate(async () => (await window.ps5Desktop.ps5.status()).available), true);
       assert.equal(await page.evaluate(async () => (await window.ps5Desktop.tv.status()).available), true);
       assert.equal(await page.evaluate(async () => (await window.ps5Desktop.live.status()).available), true);
@@ -86,6 +87,26 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
 
     await page.getByRole("button", { name: "Çeviri ayarları" }).click();
     await page.getByRole("button", { name: "Google Cloud" }).click();
+    for (let i = 0; i < 6; i++) await page.getByTestId("ocrIntervalMs-dec").click();
+    await expect(page.getByTestId("ocrIntervalMs-value")).toHaveText("50 ms");
+    const area = page.getByRole("textbox", { name: "Altyazı bölgesi", exact: false });
+    await page.getByRole("button", { name: "Altyazı alanı boyutlandır" }).press("ArrowLeft");
+    await expect(area).toHaveValue("0, 72, 99, 28");
+    const move = page.getByRole("button", { name: "Altyazı alanı taşı" });
+    await move.scrollIntoViewIfNeeded();
+    const box = await move.boundingBox();
+    assert.ok(box);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 18, box.y + box.height / 2 - 20, { steps: 3 });
+    await page.mouse.up();
+    const movedArea = await area.inputValue();
+    assert.match(movedArea, /^1, /);
+    assert.notEqual(movedArea.split(", ")[1], "72");
+    await page.getByRole("button", { name: "Maske ekle" }).click();
+    await page.getByRole("button", { name: "Maske 1 boyutlandır" }).press("ArrowLeft");
+    await page.getByRole("button", { name: "OCR alanlarını kaydet" }).click();
+    await expect(page.getByText("OCR alanları kaydedildi.")).toBeVisible();
     const glossary = page.getByRole("textbox", { name: "İngilizce terim = Türkçe karşılık" });
     await glossary.fill("Kratos = Kratos");
     await page.getByRole("button", { name: "Sözlüğü kaydet" }).click();
@@ -106,6 +127,9 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
     await expect(reopened.getByRole("textbox", { name: "Samsung TV IP adresi" })).toHaveValue("192.168.1.42");
     await expect(reopened.getByRole("textbox", { name: "Altyazı sunucusu portu" })).toHaveValue("8788");
     await reopened.getByRole("button", { name: "Çeviri ayarları" }).click();
+    await expect(reopened.getByTestId("ocrIntervalMs-value")).toHaveText("50 ms");
+    await expect(reopened.getByRole("textbox", { name: "Altyazı bölgesi", exact: false })).toHaveValue(movedArea);
+    await expect(reopened.getByRole("textbox", { name: "Maskeler", exact: false })).toHaveValue("85, 83, 11, 13");
     await expect(reopened.getByRole("textbox", { name: "İngilizce terim = Türkçe karşılık" })).toHaveValue("Kratos = Kratos");
     await expect(reopened.getByRole("button", { name: "Google Cloud" })).toHaveAttribute("aria-pressed", "true");
   } finally {
