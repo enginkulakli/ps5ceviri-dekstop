@@ -265,8 +265,8 @@ function CharacterLimits({ settings }: { settings: Settings }) {
   );
 }
 
-export function SamsungTv({ status, refresh, openSetup }: {
-  status: TvStatus | null; refresh: () => Promise<void>; openSetup?: () => void;
+export function SamsungTv({ status, refresh, openSetup, onTestConfirmed }: {
+  status: TvStatus | null; refresh: () => Promise<void>; openSetup?: () => void; onTestConfirmed?: () => void;
 }) {
   const bridge = window.ps5Desktop;
   const { settings, update } = useSettings();
@@ -333,7 +333,11 @@ export function SamsungTv({ status, refresh, openSetup }: {
         {openSetup && <Button label="Kurulum sihirbazı" variant="secondary" onPress={openSetup} />}
       </div>
       {testSent && <Button label="Metni TV’de gördüm" variant="ghost" onPress={() => {
-        setTestSent(false); action.setMessage("TV’de test altyazısı görüldü.");
+        if (onTestConfirmed) onTestConfirmed();
+        else {
+          setTestSent(false);
+          action.setMessage("TV’de test altyazısı görüldü.");
+        }
       }} />}
     </Card>
   );

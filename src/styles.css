@@ -160,6 +160,7 @@ section > h2 { margin-bottom: 11px; }
   gap: 22px;
 }
 
+.wizard { display: grid; gap: 12px; }
 .wizard ol { padding-left: 22px; margin: 0; }
 .wizard li + li { margin-top: 10px; }
 

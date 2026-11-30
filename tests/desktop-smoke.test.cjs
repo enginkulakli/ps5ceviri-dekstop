@@ -1,10 +1,20 @@
 const { expect, _electron } = require("@playwright/test");
+const { once } = require("node:events");
 const { mkdtemp, rm, readFile } = require("node:fs/promises");
-const { isIPv4 } = require("node:net");
+const { createServer, isIPv4 } = require("node:net");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { strict: assert } = require("node:assert");
 const { test } = require("node:test");
+
+async function availablePort() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
 
 test("desktop setup, connection preferences and glossary survive a restart", { timeout: process.env.PS5_PACKAGED_RUNTIME === "1" ? 420_000 : 90_000 }, async () => {
   const profile = await mkdtemp(path.join(tmpdir(), "ps5-desktop-test-"));
@@ -23,6 +33,16 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.getByRole("heading", { name: "Hoş geldiniz" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Samsung TV kurulum sihirbazı" })).toBeVisible();
+    const addresses = await page.evaluate(() => window.ps5Desktop.getLanAddresses());
+    assert.ok(addresses.every(isIPv4));
+    if (addresses.length) {
+      const addressSummary = page.getByText("Bulunan IPv4 adresleri", { exact: false });
+      await expect(addressSummary).toBeVisible();
+      for (const address of addresses) await expect(addressSummary).toContainText(address);
+    } else {
+      await expect(page.getByText("Yerel IPv4 adresi bulunamadı.", { exact: false })).toBeVisible();
+    }
     if (process.env.PS5_PACKAGED_RUNTIME === "1") {
       assert.equal(await app.evaluate(({ app }) => app.getVersion()), require("../package.json").version);
       assert.equal(await page.evaluate(async () => (await window.ps5Desktop.ps5.status()).available), true);
@@ -68,14 +88,16 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
 
     await page.getByRole("button", { name: "TV’yi hazırlamaya başla" }).click();
     await expect(page.getByText("12345", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("Bilgisayarın yerel IP adresi")).toBeVisible();
-    const addresses = await page.evaluate(() => window.ps5Desktop.getLanAddresses());
-    assert.ok(addresses.every(isIPv4));
+    const ipPicker = page.getByLabel("Bilgisayarın yerel IP adresi");
+    await expect(ipPicker).toBeVisible();
+    if (addresses.length === 1) await expect(ipPicker).toHaveValue(addresses[0]);
+    if (addresses.length > 1) await ipPicker.selectOption(addresses[1]);
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
 
     await page.getByRole("button", { name: "Devam et" }).click();
-    await expect(page.getByText("Uygulama TV’de kurulu değilse donanım testi kılavuzundaki Samsung sertifikası ve Tizen Studio adımlarını kullanın.")).toBeVisible();
-    await page.getByRole("button", { name: "TV adresi tercihlerine git" }).click();
+    await expect(page.getByRole("heading", { name: "Samsung Tizen 4.0 bağlantısı" })).toBeVisible();
+    await expect(page.getByText(/Tizen Studio/).first()).toBeVisible();
+    if (addresses.length) await expect(page.getByText(addresses[Math.min(1, addresses.length - 1)], { exact: true })).toBeVisible();
     const ip = page.getByRole("textbox", { name: "Samsung TV IP adresi" });
     await ip.fill("999.0.1.1");
     await page.getByRole("button", { name: "Tercihleri kaydet" }).click();
@@ -84,6 +106,7 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
     await page.getByRole("textbox", { name: "Altyazı sunucusu portu" }).fill("8788");
     await page.getByRole("button", { name: "Tercihleri kaydet" }).click();
     await expect(page.getByText("TV adresi ve port tercihi kaydedildi.")).toBeVisible();
+    await expect(page.getByText("8788", { exact: true }).first()).toBeVisible();
 
     await page.getByRole("button", { name: "Çeviri ayarları" }).click();
     await page.getByRole("button", { name: "Google Cloud" }).click();
@@ -132,6 +155,57 @@ test("desktop setup, connection preferences and glossary survive a restart", { t
     await expect(reopened.getByRole("textbox", { name: "Maskeler", exact: false })).toHaveValue("85, 83, 11, 13");
     await expect(reopened.getByRole("textbox", { name: "İngilizce terim = Türkçe karşılık" })).toHaveValue("Kratos = Kratos");
     await expect(reopened.getByRole("button", { name: "Google Cloud" })).toHaveAttribute("aria-pressed", "true");
+
+    await reopened.getByRole("button", { name: "Genel ayarlar" }).click();
+    await reopened.getByRole("button", { name: "Kurulum sihirbazını aç" }).click();
+    await expect(reopened.getByRole("heading", { name: "Hoş geldiniz" })).toBeVisible();
+
+    // Keep the actual settings and simulate their old format, including a deferred wizard.
+    await reopened.evaluate(() => {
+      const key = "ps5ceviri_desktop_settings_v1";
+      const saved = JSON.parse(localStorage.getItem(key));
+      delete saved.tvSetupDecision;
+      saved.tvSetupDeferred = true;
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    await app.close();
+    app = undefined;
+
+    app = await launch();
+    const upgraded = await app.firstWindow();
+    await expect(upgraded.getByRole("heading", { name: "Hoş geldiniz" })).toBeVisible();
+    await upgraded.getByRole("button", { name: "TV’yi hazırlamaya başla" }).click();
+    await upgraded.getByRole("button", { name: "Devam et" }).click();
+    await expect(upgraded.getByRole("textbox", { name: "Samsung TV IP adresi" })).toHaveValue("192.168.1.42");
+    await expect(upgraded.getByRole("textbox", { name: "Altyazı sunucusu portu" })).toHaveValue("8788");
+
+    if (await upgraded.evaluate(async () => (await window.ps5Desktop.tv.status()).available)) {
+      const port = await availablePort();
+      await upgraded.getByRole("textbox", { name: "Samsung TV IP adresi" }).fill("");
+      await upgraded.getByRole("textbox", { name: "Altyazı sunucusu portu" }).fill(String(port));
+      await upgraded.getByRole("button", { name: "TV sunucusunu başlat" }).click();
+      await expect(upgraded.getByRole("button", { name: "Sunucuyu durdur" })).toBeVisible();
+
+      const tv = new WebSocket(`ws://127.0.0.1:${port}`);
+      try {
+        await once(tv, "open", { signal: AbortSignal.timeout(5000) });
+        tv.send('{"type":"hello","subtitleVersion":2}');
+        const subtitles = [];
+        tv.addEventListener("message", ({ data }) => subtitles.push(JSON.parse(data).text));
+        await upgraded.getByRole("button", { name: "Test altyazısı gönder" }).click();
+        await expect.poll(() => subtitles).toContain("PS5 Çevirmen · Türkçe altyazı testi");
+        await upgraded.getByRole("button", { name: "Metni TV’de gördüm" }).click();
+        await expect(upgraded.getByRole("heading", { name: "Durum", exact: true })).toBeVisible();
+        assert.equal(await upgraded.evaluate(() => JSON.parse(localStorage.getItem("ps5ceviri_desktop_settings_v1")).tvSetupDecision), "completed");
+      } finally {
+        tv.close();
+      }
+
+      await app.close();
+      app = undefined;
+      app = await launch();
+      await expect((await app.firstWindow()).getByRole("heading", { name: "Durum", exact: true })).toBeVisible();
+    }
   } finally {
     await app?.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
