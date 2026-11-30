@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Button, Card, Chip, Field, Notice, StatusBadge, Stepper } from "./components/ui";
 import { GameGlossaryEditor } from "./components/GameGlossaryEditor";
 import { errorText } from "./Ps5Connections";
@@ -45,33 +45,107 @@ function ActionStatus({ error, message }: { error: string; message: string }) {
   return null;
 }
 
+const formatRegion = ({ x, y, w, h }: OcrRegion) => [x, y, w, h].map((n) => Math.round(n * 1000) / 10).join(", ");
+
+function parseRegion(raw: string): OcrRegion {
+  const parts = raw.split(",").map((part) => part.trim());
+  const [x, y, w, h] = parts.map((part) => Number(part) / 100);
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}(\.\d)?$/.test(part)) ||
+      w < .05 || h < .05 || x + w > 1.00001 || y + h > 1.00001) {
+    throw new Error("Her alan için 0–100 arası sol, üst, genişlik ve yükseklik yüzdeleri girin. En küçük boyut %5.");
+  }
+  return { x, y, w, h };
+}
+
+function readRegions(area: string, masks: string): OcrRegion[] {
+  const lines = masks.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length > 8) throw new Error("En fazla sekiz maske ekleyin.");
+  return [parseRegion(area), ...lines.map(parseRegion)];
+}
+
+function shiftRegion(area: OcrRegion, resize: boolean, dx: number, dy: number): OcrRegion {
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  return resize
+    ? { ...area, w: clamp(area.w + dx, .05, 1 - area.x), h: clamp(area.h + dy, .05, 1 - area.y) }
+    : { ...area, x: clamp(area.x + dx, 0, 1 - area.w), y: clamp(area.y + dy, 0, 1 - area.h) };
+}
+
 function OcrAreaEditor() {
   const { settings, update } = useSettings();
-  const area = settings.ocrRegion;
-  const [draft, setDraft] = useState([area.x, area.y, area.w, area.h].map((n) => String(Math.round(n * 100))).join(", "));
-  const [masks, setMasks] = useState(settings.exclusions.map((e) =>
-    [e.x, e.y, e.w, e.h].map((n) => Math.round(n * 100)).join(", ")).join("\n"));
+  const [draft, setDraft] = useState(() => formatRegion(settings.ocrRegion));
+  const [masks, setMasks] = useState(() => settings.exclusions.map(formatRegion).join("\n"));
+  const [preview, setPreview] = useState<string | null>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ index: number; resize: boolean; area: OcrRegion; x: number; y: number; id: number } | null>(null);
   const action = useAction();
-  function parse(raw: string): OcrRegion {
-    const parts = raw.split(",").map((part) => part.trim());
-    const [x, y, w, h] = parts.map((part) => Number(part) / 100);
-    if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part)) || w < .05 || h < .05 || x + w > 1.00001 || y + h > 1.00001) {
-      throw new Error("Her dikdörtgen için 0–100 arası sol, üst, genişlik ve yükseklik değerleri girin.");
-    }
-    return { x, y, w, h };
+  let regions: OcrRegion[] = [];
+  try { regions = readRegions(draft, masks); } catch { /* Allow incomplete manual input. */ }
+
+  function edit(index: number, area: OcrRegion) {
+    if (index === 0) setDraft(formatRegion(area));
+    else setMasks(regions.slice(1).map((mask, i) => formatRegion(i + 1 === index ? area : mask)).join("\n"));
+  }
+
+  function begin(event: PointerEvent<HTMLButtonElement>, index: number, resize: boolean) {
+    if (event.button !== 0 || drag.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { index, resize, area: regions[index], x: event.clientX, y: event.clientY, id: event.pointerId };
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const active = drag.current;
+    if (active?.id !== event.pointerId || !canvas.current) return;
+    const { width, height } = canvas.current.getBoundingClientRect();
+    edit(active.index, shiftRegion(active.area, active.resize, (event.clientX - active.x) / width, (event.clientY - active.y) / height));
+  }
+
+  function arrow(event: KeyboardEvent<HTMLButtonElement>, index: number, resize: boolean) {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
+    const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
+    edit(index, shiftRegion(regions[index], resize, dx * .01, dy * .01));
   }
   return (
     <Card>
       <h3>OCR alanı ve maskeler</h3>
+      <p className="hint">Altyazı bölgesini ve logoları örten maskeleri sürükleyin. Sağ alt tutamaçlarla boyutlandırın veya ok tuşlarını kullanın.</p>
+      <div className="ocr-canvas" ref={canvas} onPointerMove={move} onLostPointerCapture={(event) => {
+        if (drag.current?.id === event.pointerId) drag.current = null;
+      }}>
+        {preview && <img className="ocr-preview" src={preview} alt="PS5 oturumundan alınan önizleme karesi" draggable={false} />}
+        {regions.map(({ x, y, w, h }, i) => {
+          const name = i === 0 ? "Altyazı alanı" : `Maske ${i}`;
+          return (
+            <div key={i} className={i === 0 ? "ocr-zone" : "ocr-zone ocr-mask"}
+              style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}>
+              <button type="button" className="ocr-move" aria-label={`${name} taşı`}
+                onPointerDown={(event) => begin(event, i, false)} onKeyDown={(event) => arrow(event, i, false)}>{name}</button>
+              <button type="button" className="ocr-resize" aria-label={`${name} boyutlandır`}
+                onPointerDown={(event) => begin(event, i, true)} onKeyDown={(event) => arrow(event, i, true)} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="actions">
+        <Button label="PS5 karesini al" variant="secondary" disabled={!window.ps5Desktop || action.busy}
+          onPress={() => void action.run(async () => {
+            const image = await window.ps5Desktop!.live.preview();
+            setPreview(image);
+            if (!image) throw new Error("Önizleme için PS5 oturumunu başlatın ve görüntünün gelmesini bekleyin.");
+          })} />
+        {preview && <Button label="Kareyi kaldır" variant="secondary" onPress={() => setPreview(null)} />}
+        <Button label="Maske ekle" variant="secondary" disabled={!regions.length || regions.length > 8}
+          onPress={() => setMasks([...regions.slice(1).map(formatRegion), "85, 83, 12, 13"].join("\n"))} />
+      </div>
       <Field label="Altyazı bölgesi · sol, üst, genişlik, yükseklik" value={draft} onChangeText={setDraft}
         hint="Yüzde olarak. Varsayılan 0, 72, 100, 28." />
       <Field label="Maskeler · satır başına bir alan" multiline value={masks} onChangeText={setMasks}
         hint="En fazla 8 alan. Tam ekran modunda yalnızca tam kare taranır." />
       <div className="actions">
         <Button label="OCR alanlarını kaydet" onPress={() => void action.run(async () => {
-          const lines = masks.split("\n").map((line) => line.trim()).filter(Boolean);
-          if (lines.length > 8) throw new Error("En fazla sekiz maske ekleyin.");
-          if (update({ ocrRegion: parse(draft), exclusions: lines.map(parse) })) action.setMessage("OCR alanları kaydedildi.");
+          const [ocrRegion, ...exclusions] = readRegions(draft, masks);
+          if (update({ ocrRegion, exclusions })) action.setMessage("OCR alanları kaydedildi.");
         })} />
       </div>
       <ActionStatus {...action} />
@@ -142,7 +216,10 @@ export function TranslationSettings({ live }: { live: LiveStatus | null }) {
             {usage && <p className="hint">Kullanım · bugün {usage.daily.chars}, bu ay {usage.monthly.chars} karakter</p>}
           </>
         )}
-        {step("ocrIntervalMs", "OCR tarama aralığı", 50, 150, 2000, " ms")}
+        {step("ocrIntervalMs", "OCR tarama aralığı", 50, 50, 2000, " ms")}
+        {live?.ocrMs !== undefined && <p className="hint">
+          Son OCR {live.ocrMs} ms · {live.ocrReads} okuma · OCR meşgulken atlanan {live.ocrBusyDrops} kare
+        </p>}
         {step("confirmations", "OCR doğrulaması", 1, 1, 4, "")}
         {step("sensitivity", "OCR hassasiyeti", .1, 0, 1, "")}
         {step("minimumVisibleMs", "Minimum görünürlük", 100, 0, 3000, " ms")}
@@ -188,8 +265,8 @@ function CharacterLimits({ settings }: { settings: Settings }) {
   );
 }
 
-export function SamsungTv({ status, refresh, openSetup }: {
-  status: TvStatus | null; refresh: () => Promise<void>; openSetup?: () => void;
+export function SamsungTv({ status, refresh, openSetup, onTestConfirmed }: {
+  status: TvStatus | null; refresh: () => Promise<void>; openSetup?: () => void; onTestConfirmed?: () => void;
 }) {
   const bridge = window.ps5Desktop;
   const { settings, update } = useSettings();
@@ -219,6 +296,10 @@ export function SamsungTv({ status, refresh, openSetup }: {
         label={status?.clients.length ? `${status.clients.length} TV bağlı` : status?.running ? "Sunucu açık · TV bekleniyor" : "Sunucu kapalı"} />
       {status?.available === false && <Notice kind="warning" text="Bu pakette V3 TV sunucusu bulunamadı." />}
       {status?.lastError && <Notice kind="error" text={status.lastError} />}
+      {navigator.userAgent.includes("Macintosh") && <p className="hint">
+        macOS izin isterse PS5 Çevirmen’e Sistem Ayarları → Gizlilik ve Güvenlik → Yerel Ağ erişimini verin.
+        Güvenlik Duvarı sorarsa TV için gelen yerel bağlantılara izin verin.
+      </p>}
       {status?.running && (
         <>
           <p>TV uygulamasındaki tablet IP alanına bilgisayarınızın yerel IPv4 adresini, port alanına <strong>{status.port}</strong> girin.</p>
@@ -252,7 +333,11 @@ export function SamsungTv({ status, refresh, openSetup }: {
         {openSetup && <Button label="Kurulum sihirbazı" variant="secondary" onPress={openSetup} />}
       </div>
       {testSent && <Button label="Metni TV’de gördüm" variant="ghost" onPress={() => {
-        setTestSent(false); action.setMessage("TV’de test altyazısı görüldü.");
+        if (onTestConfirmed) onTestConfirmed();
+        else {
+          setTestSent(false);
+          action.setMessage("TV’de test altyazısı görüldü.");
+        }
       }} />}
     </Card>
   );

@@ -12,7 +12,7 @@ function decode(ffmpeg, onImage, onFailure) {
     "-hide_banner", "-loglevel", "error", "-fflags", "+discardcorrupt",
     "-flags", "low_delay", "-probesize", "32768", "-analyzeduration", "500000",
     "-threads", "2", "-f", "h264", "-i", "pipe:0", "-an",
-    "-vf", "select=not(mod(n\\,4)),scale=1280:720:flags=bilinear,format=gray",
+    "-vf", "scale=1280:720:flags=bilinear,format=gray",
     "-fps_mode", "passthrough", "-pix_fmt", "gray", "-threads", "1", "-f", "rawvideo", "pipe:1",
   ], { windowsHide: true });
   let frame = Buffer.allocUnsafe(width * height);
@@ -100,6 +100,19 @@ function png({ pixels, width, height }) {
   return PNG.sync.write({ data: pixels, width, height }, { inputColorType: 0, colorType: 0, inputHasAlpha: false });
 }
 
+function framePreview(image) {
+  if (!image) return null;
+  const previewWidth = width / 2;
+  const previewHeight = height / 2;
+  const pixels = Buffer.allocUnsafe(previewWidth * previewHeight);
+  for (let y = 0; y < previewHeight; y++) {
+    for (let x = 0; x < previewWidth; x++) {
+      pixels[y * previewWidth + x] = image[y * 2 * width + x * 2];
+    }
+  }
+  return "data:image/png;base64," + png({ pixels, width: previewWidth, height: previewHeight }).toString("base64");
+}
+
 class Ocr {
   constructor(options = {}) {
     this.options = options;
@@ -140,4 +153,4 @@ class Ocr {
   }
 }
 
-module.exports = { Ocr, decode, crop, width, height };
+module.exports = { Ocr, decode, crop, framePreview, width, height };

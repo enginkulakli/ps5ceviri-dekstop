@@ -73,6 +73,7 @@ function setupServices(directory) {
   });
 
   handle("live:status", () => live.snapshot());
+  handle("live:preview", () => live.preview());
   handle("live:configure", (options) => live.configure(options));
   handle("live:offline", async () => { await translator.prepareOffline(); return live.snapshot(); });
   handle("live:translate", async (input, settings) => {

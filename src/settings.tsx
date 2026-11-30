@@ -7,6 +7,7 @@ export type Console = { id: string; name: string; host: string; registered: bool
 export type TranslationMode = "subtitle" | "fullscreen";
 export type TranslationEngine = "offline" | "google_cloud" | "ai";
 export type GlossaryEntry = { source: string; target: string };
+export type TvSetupDecision = "pending" | "skipped" | "completed";
 
 export type Settings = {
   sourceLang: string;
@@ -34,7 +35,7 @@ export type Settings = {
   tvIp: string;
   consoles: Console[];
   selectedConsoleId: string | null;
-  tvSetupDeferred: boolean;
+  tvSetupDecision: TvSetupDecision;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -63,7 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tvIp: "",
   consoles: [],
   selectedConsoleId: null,
-  tvSetupDeferred: false,
+  tvSetupDecision: "pending",
 };
 
 const KEY = "ps5ceviri_desktop_settings_v1";
@@ -84,6 +85,10 @@ function readSettings(): Settings {
     const loaded = { ...DEFAULT_SETTINGS };
     for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
       if (Object.hasOwn(saved, key)) Object.assign(loaded, { [key]: saved[key] });
+    }
+    // Legacy deferrals apply to the old wizard. Offer the new walkthrough once without resetting other settings.
+    if (saved.tvSetupDecision !== "skipped" && saved.tvSetupDecision !== "completed") {
+      loaded.tvSetupDecision = "pending";
     }
     return loaded;
   } catch {

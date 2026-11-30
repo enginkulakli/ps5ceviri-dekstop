@@ -2,7 +2,7 @@ name: Build Windows x64
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/desktop-v3-stable-parity]
   workflow_dispatch:
 
 permissions:
@@ -58,12 +58,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build unsigned NSIS installer
         run: npm run dist:win
-      - name: Launch packaged app and verify setup
+      - name: Install the NSIS package and launch the installed app
         shell: pwsh
         run: |
-          $exe = Get-ChildItem 'release/win-unpacked' -Filter '*.exe' |
+          $installer = Get-ChildItem 'release' -Filter '*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer is missing.' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'ps5ceviri-installed'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "NSIS installation failed ($($install.ExitCode))." }
+          $exe = Get-ChildItem $installDir -Filter '*.exe' |
             Where-Object Name -NotLike 'Uninstall*' | Select-Object -First 1
-          if (-not $exe) { throw 'Packaged desktop executable is missing.' }
+          if (-not $exe) { throw 'Installed desktop executable is missing.' }
           $env:PS5_DESKTOP_EXECUTABLE = $exe.FullName
           $env:PS5_PACKAGED_RUNTIME = "1"
           npm run test:smoke

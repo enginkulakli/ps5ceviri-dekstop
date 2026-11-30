@@ -15,7 +15,7 @@ internal data class DesktopOptions(
 ) {
   constructor(o: JSONObject) : this(
     o.optString("mode") == "fullscreen",
-    o.optLong("ocrIntervalMs", 300).coerceIn(150, 2000),
+    o.optLong("ocrIntervalMs", 300).coerceIn(50, 2000),
     o.optLong("clearDelayMs", 2000).coerceIn(500, 10000),
     o.optLong("minimumVisibleMs", 700).coerceIn(0, 3000),
     o.optDouble("sensitivity", .5).coerceIn(0.0, 1.0),
@@ -94,7 +94,9 @@ private class LiveCaptions(private val server: SubtitleServerCore, private val o
     } else {
       tracker.expire(time, options.ttlMs)
       val source = tracker.text
-      val translated = translations.optString(source).takeIf(String::isNotBlank)
+      val translated = if (tracker.readyForPublication(time, options.ttlMs)) {
+        translations.optString(source).takeIf(String::isNotBlank)
+      } else null
       val previous = caption
       val shown = SubtitleCaption.select(previous, source, translated, tracker.seenAt, time, options.ttlMs, options.minimumMs)
       caption = shown
@@ -115,12 +117,13 @@ private class LiveCaptions(private val server: SubtitleServerCore, private val o
       overlay.alive(time, screenTtl).filter(overlay::seenInLatestFrame).forEach {
         candidates.put(JSONObject().put("text", it.text).put("key", it.normalized))
       }
-    } else if (tracker.text.isNotEmpty()) {
-      candidates.put(JSONObject().put("text", tracker.text).put("key", tracker.text))
+    } else {
+      val requested = tracker.translationSource(time, options.ttlMs)
+      if (requested.isNotEmpty()) candidates.put(JSONObject().put("text", requested).put("key", requested))
     }
-    val scan = if (!options.fullscreen && scanInterval <= 300 && tracker.recentlyRead(time))
-      minOf(180, scanInterval) else scanInterval
+    val scan = if (options.fullscreen) scanInterval else tracker.nextScanInterval(time)
     return JSONObject().put("sources", candidates).put("scanMs", scan)
+      .put("english", if (options.fullscreen) null else tracker.text)
       .put("caption", if (options.fullscreen) previousOverlay.joinToString(" · ") { it.text }.take(420) else caption?.text.orEmpty())
   }
 

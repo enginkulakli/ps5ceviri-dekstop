@@ -16,10 +16,15 @@ const pages = {
   tv: { label: "Samsung TV", icon: "tv-outline" },
   archive: { label: "Çeviri geçmişi", icon: "time-outline" },
   settings: { label: "Genel ayarlar", icon: "settings-outline" },
-  setup: { label: "Kurulum sihirbazı", icon: "construct-outline" },
+  setup: { label: "Samsung TV kurulum sihirbazı", icon: "construct-outline" },
 } satisfies Record<string, { label: string; icon: IconName }>;
 
 type Page = keyof typeof pages;
+const tvSetupStatus = {
+  pending: "TV kurulumu isteğe bağlı.",
+  skipped: "TV kurulumu daha sonra yapılmak üzere ertelendi.",
+  completed: "Test altyazısının TV’de göründüğü doğrulandı.",
+};
 
 const cssColors = Object.fromEntries(Object.entries(dark).map(([name, color]) => [`--${name}`, color])) as CSSProperties;
 
@@ -102,7 +107,7 @@ export function App() {
   useEffect(() => {
     void window.ps5Desktop?.live.configure(settings).catch(() => {});
   }, [settings]);
-  const [page, setPage] = useState<Page>(settings.tvSetupDeferred ? "status" : "setup");
+  const [page, setPage] = useState<Page>(settings.tvSetupDecision === "pending" ? "setup" : "status");
   const openSetup = () => setPage("setup");
 
   return (
@@ -131,13 +136,13 @@ export function App() {
         {page === "status" && <Status openSetup={openSetup} ps5={ps5.state} live={desktop.live} tv={desktop.tv} refresh={ps5.refresh} />}
         {page === "translation" && <TranslationSettings live={desktop.live} />}
         {page === "tv" && <SamsungTv status={desktop.tv} refresh={desktop.refresh} openSetup={openSetup} />}
-        {page === "setup" && <SetupWizard finishLater={() => setPage("status")} openTv={() => setPage("tv")} />}
+        {page === "setup" && <SetupWizard status={desktop.tv} refresh={desktop.refresh} close={() => setPage("status")} />}
         {page === "consoles" && <Ps5Connections state={ps5.state} refresh={ps5.refresh} />}
         {page === "archive" && <TranslationArchive />}
         {page === "settings" && (
           <Card>
             <h3>Samsung TV kurulumu</h3>
-            <p className="hint">{settings.tvSetupDeferred ? "TV kurulumu daha sonra yapılmak üzere ertelendi." : "TV kurulumu bekliyor."}</p>
+            <p className="hint">{tvSetupStatus[settings.tvSetupDecision]}</p>
             <div className="actions"><Button label="Kurulum sihirbazını aç" variant="secondary" onPress={openSetup} /></div>
           </Card>
         )}

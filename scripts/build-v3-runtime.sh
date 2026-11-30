@@ -15,3 +15,15 @@ classpath="$output/kotlin-stdlib.jar${separator}$output/json.jar${separator}$out
 java -cp "$compiler_dir/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -jvm-target 17 -no-stdlib -no-reflect -classpath "$classpath" -d "$output/ps5-v3.jar" runtime/*.kt runtime/core/*.kt
 java -cp "$output/ps5-v3.jar${separator}$classpath" expo.modules.ps5translator.core.DesktopCoreKt --self-test
+
+# Compile the reference checks separately so they never ship in an installation.
+test_dir=$(mktemp -d)
+trap 'rm -rf "$test_dir"' EXIT
+test_jar="$test_dir/checks.jar"
+if [[ "$separator" == ";" ]]; then
+  test_jar=$(cygpath -m "$test_jar")
+fi
+java -cp "$compiler_dir/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+  -jvm-target 17 -no-stdlib -no-reflect -classpath "$output/ps5-v3.jar${separator}$classpath" \
+  -Xfriend-paths="$output/ps5-v3.jar" -d "$test_jar" tests/fixtures/V32SubtitleChecks.kt
+java -cp "$test_jar${separator}$output/ps5-v3.jar${separator}$classpath" V32SubtitleChecksKt
